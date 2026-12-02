@@ -138,7 +138,6 @@ void print_(char** p,int index)
                         if(lstat(path, &sta)==-1)
                         continue;
                     }
-                        
                     else
                     continue;
                 }
@@ -146,7 +145,6 @@ void print_(char** p,int index)
                 if(lstat(path, &sta)==-1)
                 continue;
                 }
-            
             collect(&list,&count,&sta,r->d_name);
         }
             swap_name(&list,count);
