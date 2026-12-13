@@ -5,8 +5,11 @@
 #include <errno.h>
 #include <sys/wait.h>
 #include<signal.h>
+#include <fcntl.h>
 typedef struct {
-    char* argv[200];
+    char* argv_e[200];
+    char* in_file;
+    char* out_file;
     int type;
 }cdx;
 int main()
@@ -157,41 +160,64 @@ int main()
             continue;
     }
     int i=0;
-    int flag=0;
+    int c_len=0,argc_e=0;
+    cdx c[1000];
+    c[c_len].in_file=NULL;
+    c[c_len].out_file=NULL;
+    c[c_len].type=0;
     while(argv[i]!=NULL)
     {
-        if(argv[i]=="<")
+        if(strcmp(argv[i],"<")==0)
         {
-            cdx c;
-            c.type=1;
-            for(int j=flag;j<i;j++)
+            if(argv[i+1]!=NULL)
             {
-                strcpy(c.argv[j],argv[j]);
+               c[c_len].in_file=argv[i+1];
+               i+=2;
             }
-            flag=i+1;
+            else
+            {
+                fprintf(stderr,"Syntax error: expected filename after <\n");
+                break;
+            }
         }
-        else if(argv[i]==">")
+        else if(strcmp(argv[i],">")==0)
         {
-            cdx c;
-            c.type=2;
-            for(int j=flag;j<i;j++)
+            if(argv[i+1]!=NULL)
             {
-                strcpy(c.argv[j],argv[j]);
+                c[c_len].type=1;
+            c[c_len].out_file=argv[i+1];
+                i+=2;
             }
-            flag=i+1;  
+            else
+            {
+                fprintf(stderr,"Syntax error: expected filename after >\n");
+                break;
+            }
         }
-        else if(argv[i]==">>")
+        else if(strcmp(argv[i],">>")==0)
         {
-            cdx c;
-            c.type=3;
-            for(int j=flag;j<i;j++)
+            if(argv[i+1]!=NULL)
             {
-                strcpy(c.argv[j],argv[j]);
+                c[c_len].type=2;
+                c[c_len].out_file=argv[i+1];
+                i+=2;
             }
-            flag=i+1;
+            else
+            {
+                fprintf(stderr,"Syntax error: expected filename after >>\n");
+                break;
+            }
         }
-        i++;
-    }    
+        else
+        {
+            c[c_len].argv_e[argc_e++]=argv[i];
+            i++;
+        }
+    }
+    c[c_len].argv_e[argc_e]=NULL;
+    c_len++;
+    for(int k=0;k<c_len;k++)
+    {
         pid_t pid=fork();
         if(pid<0)
         {
@@ -202,7 +228,45 @@ int main()
             struct sigaction sa;
             sa.sa_handler=SIG_DFL;
             sigaction(SIGINT,&sa,NULL);
-            execvp(argv[0],argv);
+            if(c[k].in_file!=NULL)
+        {            
+           int fd=open(c[k].in_file,O_RDONLY);
+           if(fd==-1)
+              {
+                perror("open");
+                exit(1);
+              }
+           if(dup2(fd,STDIN_FILENO)==-1)
+           {
+               perror("dup2");
+               close(fd);
+               exit(1);
+           }
+           close(fd);
+        }
+        if(c[k].out_file!=NULL)
+        {
+            int fd;
+             if(c[k].type==1)
+             fd=open(c[k].out_file,O_WRONLY|O_CREAT|O_TRUNC,0644);
+             else
+             fd=open(c[k].out_file,O_WRONLY|O_CREAT|O_APPEND,0644);
+           if(fd==-1)
+              {
+                perror("open");
+                exit(1);
+              }
+           if(dup2(fd,STDOUT_FILENO)==-1)
+           {
+               perror("dup2");
+               close(fd);
+               exit(1);
+           }
+           close(fd);
+        }
+        if(c[k].argv_e[0]==NULL)
+        exit(1);
+            execvp(c[k].argv_e[0],c[k].argv_e);
             perror("execvp");
             exit(1);
         }
@@ -218,6 +282,7 @@ int main()
                 }
             }
           }
+        }
 }
      return 0;
 }
