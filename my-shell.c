@@ -160,13 +160,17 @@ int main()
             continue;
     }
     int i=0;
-    int c_len=0,argc_e=0;
-    cdx c[1000];
+    int c_len=0;
+    cdx c[200];
+    while(i<argc){
+        int argc_e=0;
     c[c_len].in_file=NULL;
     c[c_len].out_file=NULL;
     c[c_len].type=0;
     while(argv[i]!=NULL)
     {
+        if(strcmp(argv[i],"|")==0)
+        break;
         if(strcmp(argv[i],"<")==0)
         {
             if(argv[i+1]!=NULL)
@@ -216,6 +220,22 @@ int main()
     }
     c[c_len].argv_e[argc_e]=NULL;
     c_len++;
+    i++;
+}
+int pipefd[c_len][2];
+for(int i=0;i<c_len-1;i++)
+{
+      if(pipe(pipefd[i])==-1)
+      {
+        perror("pipe");
+      for(int j=0;j<i;j++)
+      {
+        close(pipefd[j][0]);
+        close(pipefd[j][1]);
+      }
+      continue;
+    }
+}
     for(int k=0;k<c_len;k++)
     {
         pid_t pid=fork();
@@ -228,6 +248,27 @@ int main()
             struct sigaction sa;
             sa.sa_handler=SIG_DFL;
             sigaction(SIGINT,&sa,NULL);
+            if(k!=c_len-1)
+            {
+                if(dup2(pipefd[k][1],STDOUT_FILENO)==-1)
+                {
+                    perror("dup2");
+                    exit(1);
+                }
+            }
+            if(k>0)
+            {
+                if(dup2(pipefd[k-1][0],STDIN_FILENO)==-1)
+                {
+                    perror("dup2");
+                    exit(1);
+                }
+            }
+            for(int i=0;i<c_len-1;i++)
+            {
+                close(pipefd[i][0]);
+                close(pipefd[i][1]);
+            }
             if(c[k].in_file!=NULL)
         {            
            int fd=open(c[k].in_file,O_RDONLY);
@@ -270,10 +311,15 @@ int main()
             perror("execvp");
             exit(1);
         }
-        else
-          {
+        }
+        for(int i=0;i<c_len-1;i++)
+            {
+                close(pipefd[i][0]);
+                close(pipefd[i][1]);
+            }
+            for(int i=0;i<c_len;i++){
             int status;
-            while(waitpid(pid,&status,0)==-1)
+            while(waitpid(-1,&status,0)==-1)
             {
                 if(errno!=EINTR)
                 {
@@ -281,7 +327,6 @@ int main()
                     break;
                 }
             }
-          }
         }
 }
      return 0;
