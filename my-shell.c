@@ -12,23 +12,30 @@ typedef struct {
     char* out_file;
     int type;
 }cdx;
+static void sigint_handler(int sig){
+    (void)sig;
+    write(STDOUT_FILENO,"\n",1);
+}
 int main()
 {
     struct sigaction sa;
     sa.sa_flags=0;
-    sa.sa_handler=SIG_IGN;
+    sa.sa_handler=sigint_handler;
     sigemptyset(&sa.sa_mask);
     sigaction(SIGINT, &sa, NULL);
     printf("Welcome to zgl-shell, the friendly interactive shell\n");
     char row[1024];
     while(1)
     {
+        while(waitpid(-1,NULL,WNOHANG)>0);
+         int behind=0;
         char path[200];
         if(getcwd(path, sizeof(path)) != NULL)
         {
-            int len=strlen("/home/zgl");
+            char* pp=getenv("HOME");
+            int len=strlen(pp);
             int len1=strlen(path)-len;
-            if(strncmp(path,"/home/zgl",len)==0)
+            if(strncmp(path,pp,len)==0)
             {
                 path[0]='~';
                 memcpy(path+1,path+len,len1);
@@ -41,8 +48,18 @@ int main()
             fprintf(stderr,"zgl-shell \033[31m[1]\033[0m $ ");
         }
         fflush(stdout);
-       if(fgets(row,1024,stdin)==NULL&&errno!=EINTR)
+       if(fgets(row,1024,stdin)==NULL)
        {
+        if (feof(stdin)!=0) {
+        printf("\n");
+        break;
+    }
+        if(errno==EINTR)
+        {
+            clearerr(stdin);
+            continue;
+        }
+        perror("fgets");
         printf("\n");
         break;
        }
@@ -56,13 +73,29 @@ int main()
        char* token=strtok(row," \n");
        while(token!=NULL)
        {
+        if(strcmp(token,"&")==0)
+        {
+            behind=1;
+            token=strtok(NULL," \n");
+            continue;
+        }
           argv[argc++]=token;
+          if(strcmp(argv[argc-1],"&")==0)
+            behind=1;
           token=strtok(NULL," \n");
        }
        argv[argc]=NULL;
-       if(argv[0]=="^C")
+       if(behind==1&&argc==0)
+       continue;
+       int z=0;
+       while(argv[z]!=NULL)
        {
-        printf("\n");
+        if(strcmp(argv[z],"~")==0)
+        {
+            char* pp=getenv("HOME");
+            argv[z]=pp;
+        }
+        z++;
        }
        if(strcmp(argv[0],"exit")==0)
        {
@@ -223,10 +256,15 @@ int main()
     i++;
 }
 int pipefd[c_len][2];
+pid_t pids[c_len];
+int pipe_err[c_len-1];
+for(int i=0;i<c_len-1;i++)
+pipe_err[i]=0;
 for(int i=0;i<c_len-1;i++)
 {
       if(pipe(pipefd[i])==-1)
       {
+        pipe_err[i]=-1;
         perror("pipe");
       for(int j=0;j<i;j++)
       {
@@ -238,7 +276,10 @@ for(int i=0;i<c_len-1;i++)
 }
     for(int k=0;k<c_len;k++)
     {
+        if(k<c_len-1&&pipe_err[k]==-1)
+        continue;
         pid_t pid=fork();
+        pids[k]=pid;
         if(pid<0)
         {
             perror("fork");
@@ -247,6 +288,8 @@ for(int i=0;i<c_len-1;i++)
         {
             struct sigaction sa;
             sa.sa_handler=SIG_DFL;
+            sa.sa_flags=0;
+            sigemptyset(&sa.sa_mask);
             sigaction(SIGINT,&sa,NULL);
             if(k!=c_len-1)
             {
@@ -317,9 +360,12 @@ for(int i=0;i<c_len-1;i++)
                 close(pipefd[i][0]);
                 close(pipefd[i][1]);
             }
-            for(int i=0;i<c_len;i++){
-            int status;
-            while(waitpid(-1,&status,0)==-1)
+            if(behind==0)
+            {
+                for(int i=0;i<c_len;i++)
+                {
+                  int status;
+            while(waitpid(pids[i],&status,0)==-1)
             {
                 if(errno!=EINTR)
                 {
@@ -327,6 +373,7 @@ for(int i=0;i<c_len-1;i++)
                     break;
                 }
             }
+                }
         }
 }
      return 0;
